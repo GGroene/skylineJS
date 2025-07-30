@@ -1,0 +1,17 @@
+{
+  "name": "skylinejs",
+  "version": "1.0.0",
+  "description": "leetcode 218: skyline problem solution in JS",
+  "keywords": [
+    "skyline",
+    "leetcode"
+  ],
+  "license": "MIT",
+  "author": "Gijs Groeneveld",
+  "type": "module",
+  "target": "esnext",
+  "main": "main.js",
+  "scripts": {
+    "start": "node main.js"
+  }
+}
