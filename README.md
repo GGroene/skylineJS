@@ -1,6 +1,7 @@
 locally developed implementation of the skyline problem from leetcode using node.js
 
 to start the node.js server, use the command, make sure node is installed and run one of the following commands from the terminal:
+
 `node main.js` or `npm start`.
 
 To stop running the server, terminate the process (`Ctrl+C` on a unix terminal). The server does not auto-update written changes during its operation so to test new features, restart the server.
