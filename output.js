@@ -69,4 +69,48 @@ function mapdata(map) {
     return [maxval, mapres];
 }
 
+export function renderSideView(buildings) {
+    var width = 0
+    for (const [,r,] of buildings) {
+        if (r>width) {width = r}
+    }
 
+    const heights = new Array(width).fill(0);
+
+    for (const [l, r, h] of buildings) {
+        for (let x=l; x<r && x<width; x++) {
+            heights[x] = Math.max(heights[x], h);
+        }
+    }
+
+    const maxHeight = Math.max(...heights);
+    let output = '';
+
+    for (let h = maxHeight; h >= 1; h--) {
+        if (h>=10) {output+=h.toString()+' | '}
+        else if (h>=0) {output+=' '+h.toString()+' | '}
+        for (let x = 0; x < width; x++) {
+            output+=heights[x] >= h ? '██ ' : '   ';
+        }
+        output += '\n';
+    }
+    output+='   +';
+    for (let x=0; x<width;x++) {output+=' --'}
+    
+    output+='\n     ';
+    for (let x=0; x< width; x++) {
+        if (heights[x]<10 && heights[x]>=0) {output+=' '+heights[x].toString()+' ';}
+        else if (heights[x]<100) {output+=heights[x].toString()+' ';}
+    }
+
+    output+='    ';
+    for (let x=0; x<width;x++) {output+='   '}
+
+    output+='\n     ';
+    for (let x=0; x< width; x++) {
+        if (x<10 && x>=0) {output+=' '+x+' '}
+        else if (x<100) {output+=x+' '}
+        else {output+=x}
+    }
+    return output;
+}

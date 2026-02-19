@@ -1,6 +1,6 @@
 import { createServer } from 'http';
 import { getSkyline } from './getSkyline.js';
-import { inputmap, exportmap } from './output.js';
+import { inputmap, exportmap, renderSideView } from './output.js';
 
 createServer(function(_, res) {
     res.writeHead(200, { 'Content-Type': 'text/html' });
@@ -12,6 +12,9 @@ createServer(function(_, res) {
     const [mapres, htmlVisual] = exportmap(map);
 
     console.log("loaded sucessfully");
+    console.log("");
+    console.log(renderSideView(input))
+    console.log("");
 
     res.write("<div style=\"font-family:Noto Sans Mono\">");
     res.write("<h1>skyline problem</h1>");
