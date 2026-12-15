@@ -17,8 +17,8 @@ export class InputMapTransform extends Transform {
 }
 
 /**
- * A Transform stream that collects skyline points and emits them as a column of raw
- * [x, height] pairs, which closes the row opened in main.js, followed by an SVG chart.
+ * A Transform stream that collects skyline points and emits them as an SVG chart,
+ * together with the input and output data.
  * The chart's scales need every point, so output is only pushed once the input ends.
  */
 export class VisualizerTransform extends Transform {
@@ -37,12 +37,9 @@ export class VisualizerTransform extends Transform {
     }
 
     _flush(callback) {
-        const list = this.points.map(([x, h]) => `[${x}, ${h}]<br>`).join('');
-        this.push(`<div><h2>output data</h2>${list}</div></div>`);
-        if (this.points.length > 0) {
-            this.push("<h2>visual</h2>");
-            this.push(renderSkylineChart(this.points, this.buildings));
-        }
+        this.push(this.points.length > 0
+            ? renderSkylineChart(this.points, this.buildings)
+            : "<p>input.json contains no buildings.</p>");
         this.push("</div>");
         callback();
     }

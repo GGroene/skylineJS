@@ -4,6 +4,8 @@ to start the node.js server, use the command, make sure node is installed and ru
 
 `node main.js` or `npm start`.
 
-To stop running the server, terminate the process (`Ctrl+C` on a unix terminal). The server does not auto-update written changes during its operation so to test new features, restart the server.
+To stop running the server, terminate the process (`Ctrl+C` on a unix terminal). Started this way, the server does not pick up code changes until it is restarted.
 
-the input data and the resulting `[x, height]` points are printed side by side to `http://localhost:42069` in a very basic HTML style in a monospaced font. Below this, the skyline is drawn as an SVG chart on top of the "buildings" that form it. Hover over the chart (or focus it and use the left/right arrow keys) to read the height at each position.
+For development, use `npm run dev` instead: it restarts the server when a source file changes, and reloads open pages when the code or `input.json` changes.
+
+the skyline is drawn at `http://localhost:42069` as an SVG chart on top of the "buildings" that form it, with the input buildings `[left, right, height]` and the output points `[x, height]` listed below. Chart and lists are linked: hover over a position in the chart to highlight its data, or over an entry in the lists to find it in the chart. The chart can also be focused and stepped through with the left/right arrow keys.

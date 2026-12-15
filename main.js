@@ -1,6 +1,7 @@
 import { createServer } from 'http';
 import { SkylineTransform } from './getSkyline.js';
 import { InputMapTransform, VisualizerTransform, renderSideView } from './output.js';
+import { createLiveReload } from './liveReload.js';
 import { Readable } from 'stream';
 import { pipeline } from 'stream';
 import fs from 'fs';
@@ -22,12 +23,18 @@ function createInputStream(data) {
     });
 }
 
+// Only with --live, which `npm run dev` passes.
+const liveReload = process.argv.includes('--live') ? createLiveReload(['./input.json']) : null;
+
 /**
  * Starts an HTTP server that provides a visual representation of a skyline problem.
  * The server listens on port 42069.
  */
-createServer(async function(_, res) {
+createServer(async function(req, res) {
+    if (liveReload?.handle(req, res)) return;
+
     res.writeHead(200, { 'Content-Type': 'text/html' });
+    if (liveReload) res.write(liveReload.script());
 
     let input;
     try {
@@ -44,13 +51,6 @@ createServer(async function(_, res) {
 
     res.write("<div style=\"font-family:Noto Sans Mono\">");
     res.write("<h1>skyline problem</h1>");
-    // Input and output sit side by side; VisualizerTransform adds the output column and closes the row.
-    res.write("<div style=\"display:flex;gap:64px\">");
-    res.write("<div><h2>input data</h2>");
-    
-    // Dump the input data manually
-    res.write(input.map(b => `[${b[0]}, ${b[1]}: ${b[2]}]<br>`).join(''));
-    res.write("</div>");
 
     try {
         // Stream the output calculation

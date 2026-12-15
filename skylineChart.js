@@ -36,6 +36,7 @@ const STYLE = `
 .skyline .grid { stroke: var(--grid); }
 .skyline .axis { stroke: var(--axis); }
 .skyline .building { fill: var(--ink-2); fill-opacity: .1; }
+.skyline .building.on { fill: var(--line); fill-opacity: .3; }
 .skyline .area { fill: var(--line); fill-opacity: .1; }
 .skyline .outline { fill: none; stroke: var(--line); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .skyline .dot { fill: var(--line); stroke: var(--surface); stroke-width: 2; }
@@ -48,11 +49,20 @@ const STYLE = `
     background: var(--surface); box-shadow: 0 0 0 1px var(--ring), 0 4px 16px rgba(0,0,0,.16);
 }
 .skyline .tip b { display: block; font-size: 15px; color: var(--ink); }
+.skyline .data { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 24px 40px; margin-top: 24px; }
+.skyline h2 { margin: 0 0 4px; font-size: 14px; }
+.skyline .data p { margin: 0 0 8px; font-size: 12px; color: var(--ink-2); }
+.skyline ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--cell), 1fr)); margin: 0 -6px; padding: 0; list-style: none; font-size: 12px; }
+.skyline .input { --cell: 116px; }
+.skyline .output { --cell: 84px; }
+.skyline li { padding: 3px 6px; border-radius: 4px; white-space: nowrap; cursor: default; }
+.skyline li.on { background: var(--line); color: #ffffff; }
 `;
 
 /**
- * Browser-side hover and keyboard readout. Serialised into the page with
- * toString(), so it must not reference anything outside its own body.
+ * Browser-side readout that links the chart to the data listed below it: pointing
+ * at either one highlights the other. Serialised into the page with toString(),
+ * so it must not reference anything outside its own body.
  */
 function attachReadout(root, { points, buildings, scale }) {
     const svg = root.querySelector('svg');
@@ -61,18 +71,26 @@ function attachReadout(root, { points, buildings, scale }) {
     const hair = cursor.querySelector('.hair');
     const dot = cursor.querySelector('.dot');
     const tip = root.querySelector('.tip');
-    const [value, range, count] = tip.children;
+    const blocks = [...root.querySelectorAll('.building')];
+    const inputs = [...root.querySelectorAll('.input li')];
+    const outputs = [...root.querySelectorAll('.output li')];
     const px = x => scale.left + (x - scale.x0) * scale.kx;
     const py = h => scale.base - h * scale.ky;
+    const count = n => n + (n === 1 ? ' building' : ' buildings');
     let selected = 0;
 
-    function show(x) {
-        selected = 0;
-        while (selected < points.length - 2 && points[selected + 1][0] <= x) selected++;
-        const [start, height] = points[selected];
-        const end = points[selected + 1][0];
-        const here = buildings.filter(([l, r]) => l <= x && x < r).length;
+    /** Highlights buildings and a key point (index, or -1 for none) in chart and lists. */
+    function mark(isOn, point) {
+        buildings.forEach((building, i) => {
+            const on = isOn(building, i);
+            blocks[i].classList.toggle('on', on);
+            inputs[i].classList.toggle('on', on);
+        });
+        outputs.forEach((item, i) => item.classList.toggle('on', i === point));
+    }
 
+    /** Moves the crosshair to (x, height), shades start to end, and fills the tooltip. */
+    function place(x, height, start, end, lines) {
         band.setAttribute('x', px(start));
         band.setAttribute('width', px(end) - px(start));
         band.setAttribute('y', py(height));
@@ -81,10 +99,7 @@ function attachReadout(root, { points, buildings, scale }) {
         hair.setAttribute('x2', px(x));
         dot.setAttribute('cx', px(x));
         dot.setAttribute('cy', py(height));
-
-        value.textContent = 'Height ' + height;
-        range.textContent = 'x ' + start + ' to ' + end;
-        count.textContent = here + (here === 1 ? ' building here' : ' buildings here');
+        lines.forEach((line, i) => { tip.children[i].textContent = line; });
 
         const box = svg.getBoundingClientRect();
         const outer = root.getBoundingClientRect();
@@ -97,21 +112,49 @@ function attachReadout(root, { points, buildings, scale }) {
         cursor.style.visibility = tip.style.visibility = 'visible';
     }
 
+    function showPosition(x) {
+        selected = 0;
+        while (selected < points.length - 2 && points[selected + 1][0] <= x) selected++;
+        const [start, height] = points[selected];
+        const end = points[selected + 1][0];
+        const covers = ([l, r]) => l <= x && x < r;
+        mark(covers, selected);
+        place(x, height, start, end,
+            ['Height ' + height, 'x ' + start + ' to ' + end, count(buildings.filter(covers).length) + ' here']);
+    }
+
+    function showBuilding(i) {
+        const [l, r, h] = buildings[i];
+        mark((_, n) => n === i, -1);
+        place((l + r) / 2, h, l, l, ['Height ' + h, 'x ' + l + ' to ' + r, 'Building ' + (i + 1) + ' of ' + buildings.length]);
+    }
+
+    function showPoint(i) {
+        const [x, h] = points[i];
+        const end = i + 1 < points.length ? points[i + 1][0] : x;
+        mark(() => false, i);
+        place(x, h, x, end, ['Height ' + h, 'from x ' + x, 'Key point ' + (i + 1) + ' of ' + points.length]);
+    }
+
     function hide() {
+        mark(() => false, -1);
         cursor.style.visibility = tip.style.visibility = 'hidden';
     }
 
     function showSegment(i) {
         const n = Math.max(0, Math.min(points.length - 2, i));
-        show((points[n][0] + points[n + 1][0]) / 2);
+        showPosition((points[n][0] + points[n + 1][0]) / 2);
     }
 
     function onPointer(event) {
         const box = svg.getBoundingClientRect();
         const x = scale.x0 + ((event.clientX - box.left) * scale.width / box.width - scale.left) / scale.kx;
-        show(Math.max(scale.x0, Math.min(scale.x1, x)));
+        showPosition(Math.max(scale.x0, Math.min(scale.x1, x)));
     }
 
+    inputs.forEach((item, i) => item.addEventListener('pointerenter', () => showBuilding(i)));
+    outputs.forEach((item, i) => item.addEventListener('pointerenter', () => showPoint(i)));
+    root.querySelectorAll('.data ul').forEach(list => list.addEventListener('pointerleave', hide));
     svg.addEventListener('pointermove', onPointer);
     svg.addEventListener('pointerdown', onPointer);
     svg.addEventListener('pointerleave', hide);
@@ -145,7 +188,8 @@ function niceTicks(min, max, target) {
 }
 
 /**
- * Renders the skyline over its buildings as an SVG chart with a hover readout.
+ * Renders the skyline over its buildings as an SVG chart, with the input and
+ * output data listed below it and linked to it on hover.
  * @param {number[][]} points - Skyline key points as [x, height].
  * @param {number[][]} buildings - Buildings as [left, right, height].
  * @returns {string} HTML fragment.
@@ -179,6 +223,7 @@ export function renderSkylineChart(points, buildings) {
         `<circle class="dot" cx="${px(x)}" cy="${py(h)}" r="4"/>`).join('');
 
     const peakX = (px(points[peak][0]) + px(points[peak + 1][0])) / 2;
+    const items = rows => rows.map(row => `<li>[${row.join(', ')}]</li>`).join('');
     const data = JSON.stringify({
         points, buildings,
         scale: { x0, x1, kx, ky, left: MARGIN.left, top: MARGIN.top, base: BASELINE, width: WIDTH },
@@ -199,6 +244,10 @@ ${xTicks}
 <text class="peak" x="${Math.max(MARGIN.left + 28, Math.min(WIDTH - MARGIN.right - 28, peakX))}" y="${py(maxHeight) - 12}" text-anchor="middle">Peak ${maxHeight}</text>
 <g class="cursor"><rect class="band"/><line class="hair" y1="${MARGIN.top}" y2="${BASELINE}"/><circle class="dot" r="5"/></g>
 </svg>
+</div>
+<div class="data">
+<section><h2>Input: ${buildings.length} buildings</h2><p>[left, right, height]</p><ul class="input">${items(buildings)}</ul></section>
+<section><h2>Output: ${points.length} key points</h2><p>[x, height]</p><ul class="output">${items(points)}</ul></section>
 </div>
 <div class="tip"><b></b><div></div><div></div></div>
 <script>(${attachReadout})(document.currentScript.parentElement, ${data});</script>
