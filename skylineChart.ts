@@ -1,12 +1,14 @@
-const WIDTH = 1080;
-const HEIGHT = 440;
-const MARGIN = { top: 32, right: 24, bottom: 48, left: 60 };
-const BASELINE = HEIGHT - MARGIN.bottom;
+import type { Building, KeyPoint } from './types';
+
+const WIDTH: number = 1080;
+const HEIGHT: number = 440;
+const MARGIN: Record<'top' | 'right' | 'bottom' | 'left', number> = { top: 32, right: 24, bottom: 48, left: 60 };
+const BASELINE: number = HEIGHT - MARGIN.bottom;
 
 /** Above this many key points the dots would touch, so they only show when highlighted. */
-const MAX_DOTS = 60;
+const MAX_DOTS: number = 60;
 
-const STYLE = `
+const STYLE: string = `
 :root { color-scheme: light dark; }
 .skyline {
     --surface: #ffffff; --ink: #191919; --ink-2: #666666;
@@ -69,41 +71,56 @@ const STYLE = `
 .skyline li:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
 `;
 
+/** Everything the browser-side readout needs, passed to it as JSON. */
+interface ChartData {
+    points: KeyPoint[];
+    buildings: Building[];
+    scale: {
+        x0: number; x1: number;
+        kx: number; ky: number;
+        left: number; top: number; base: number; width: number;
+    };
+}
+
 /**
  * Browser-side readout that links the chart to the data listed below it: pointing
  * at either one highlights the other, and selecting list entries keeps them and
  * their counterparts in the other list highlighted. Serialised into the page with toString(),
  * so it must not reference anything outside its own body.
  */
-function attachReadout(root, { points, buildings, scale }) {
-    const svg = root.querySelector('svg');
-    const cursor = root.querySelector('.cursor');
-    const band = cursor.querySelector('.band');
-    const hair = cursor.querySelector('.hair');
-    const dot = cursor.querySelector('.dot');
-    const tip = root.querySelector('.tip');
-    const blocks = [...root.querySelectorAll('.building')];
-    const inputs = [...root.querySelectorAll('.input li')];
-    const outputs = [...root.querySelectorAll('.output li')];
-    const px = x => scale.left + (x - scale.x0) * scale.kx;
-    const py = h => scale.base - h * scale.ky;
-    const count = (n, noun) => n + ' ' + noun + (n === 1 ? '' : 's');
-    const dots = [...root.querySelectorAll('.key')];
-    let segment = 0;
-    let selection = null; // the selected entries of one list, as { kind: 'input' | 'output', ids }
-    let drag = null; // the selection drag in progress, if any
-    const status = root.querySelector('.hint');
-    const hint = status.textContent;
+function attachReadout(root: HTMLElement, { points, buildings, scale }: ChartData): void {
+    type Kind = 'input' | 'output';
+    type Entries = { kind: Kind; ids: number[] }; // entries of one list, by index
+
+    const svg: SVGSVGElement = root.querySelector('svg')!;
+    const cursor: SVGGElement = root.querySelector<SVGGElement>('.cursor')!;
+    const band: Element = cursor.querySelector('.band')!;
+    const hair: Element = cursor.querySelector('.hair')!;
+    const dot: Element = cursor.querySelector('.dot')!;
+    const tip: HTMLElement = root.querySelector<HTMLElement>('.tip')!;
+    const blocks: Element[] = [...root.querySelectorAll('.building')];
+    const inputs: HTMLElement[] = [...root.querySelectorAll<HTMLElement>('.input li')];
+    const outputs: HTMLElement[] = [...root.querySelectorAll<HTMLElement>('.output li')];
+    const px = (x: number): number => scale.left + (x - scale.x0) * scale.kx;
+    const py = (h: number): number => scale.base - h * scale.ky;
+    const set = (element: Element, name: string, value: number): void => element.setAttribute(name, String(value));
+    const count = (n: number, noun: string): string => n + ' ' + noun + (n === 1 ? '' : 's');
+    const dots: Element[] = [...root.querySelectorAll('.key')];
+    let segment: number = 0;
+    let selection: Entries | null = null;
+    let drag: { kind: Kind; base: number[]; removes: boolean } | null = null; // the selection drag in progress, if any
+    const status: Element = root.querySelector('.hint')!;
+    const hint: string = status.textContent;
 
     // A building and a key point correspond when the point's x lies within the building,
     // edges included, so each direction is the exact inverse of the other.
-    const within = (b, p) => buildings[b][0] <= points[p][0] && points[p][0] <= buildings[b][1];
-    const buildingsOf = points.map((_, p) => [...buildings.keys()].filter(b => within(b, p)));
-    const pointsOf = buildings.map((_, b) => [...points.keys()].filter(p => within(b, p)));
+    const within = (b: number, p: number): boolean => buildings[b][0] <= points[p][0] && points[p][0] <= buildings[b][1];
+    const buildingsOf: number[][] = points.map((_, p) => [...buildings.keys()].filter(b => within(b, p)));
+    const pointsOf: number[][] = buildings.map((_, b) => [...points.keys()].filter(p => within(b, p)));
 
     /** Highlights buildings and key points, given as indices, in chart and lists. */
-    function mark(buildingIds, pointIds, main) {
-        const paint = (elements, ids, linked) => elements.forEach((element, i) => {
+    function mark(buildingIds: number[], pointIds: number[], main?: Kind): void {
+        const paint = (elements: Element[], ids: number[], linked: boolean): void => elements.forEach((element, i) => {
             element.classList.toggle('on', ids.includes(i));
             element.classList.toggle('linked', linked && ids.includes(i));
         });
@@ -113,55 +130,55 @@ function attachReadout(root, { points, buildings, scale }) {
         paint(outputs, pointIds, main === 'input');
     }
 
-    function counterparts({ kind, ids }) {
-        const of = kind === 'input' ? pointsOf : buildingsOf;
+    function counterparts({ kind, ids }: Entries): number[] {
+        const of: number[][] = kind === 'input' ? pointsOf : buildingsOf;
         return [...new Set(ids.flatMap(i => of[i]))];
     }
 
-    function markEntries(entries) {
+    function markEntries(entries: Entries): void {
         const { kind, ids } = entries;
         if (kind === 'input') mark(ids, counterparts(entries), kind);
         else mark(counterparts(entries), ids, kind);
     }
 
     /** Describes entries as [what they are, what they correspond to]. */
-    function describe(entries) {
+    function describe(entries: Entries): [what: string, link: string] {
         const { kind, ids } = entries;
-        const others = counterparts(entries).length;
+        const others: number = counterparts(entries).length;
         return kind === 'input'
             ? [count(ids.length, 'building'), count(others, 'key point') + ' here']
             : [count(ids.length, 'key point'), count(others, 'building') + ' here'];
     }
 
     /** Moves the crosshair to (x, height), shades start to end, and fills the tooltip. */
-    function place(x, height, start, end, lines) {
-        band.setAttribute('x', px(start));
-        band.setAttribute('width', px(end) - px(start));
-        band.setAttribute('y', py(height));
-        band.setAttribute('height', scale.base - py(height));
-        hair.setAttribute('x1', px(x));
-        hair.setAttribute('x2', px(x));
-        dot.setAttribute('cx', px(x));
-        dot.setAttribute('cy', py(height));
+    function place(x: number, height: number, start: number, end: number, lines: string[]): void {
+        set(band, 'x', px(start));
+        set(band, 'width', px(end) - px(start));
+        set(band, 'y', py(height));
+        set(band, 'height', scale.base - py(height));
+        set(hair, 'x1', px(x));
+        set(hair, 'x2', px(x));
+        set(dot, 'cx', px(x));
+        set(dot, 'cy', py(height));
         lines.forEach((line, i) => { tip.children[i].textContent = line; });
 
-        const box = svg.getBoundingClientRect();
-        const outer = root.getBoundingClientRect();
-        const ratio = box.width / scale.width;
-        const at = box.left - outer.left + px(x) * ratio;
-        const flip = at + 16 + tip.offsetWidth > outer.width;
-        const left = Math.max(0, flip ? at - 16 - tip.offsetWidth : at + 16);
-        const top = box.top - outer.top + scale.top * ratio;
+        const box: DOMRect = svg.getBoundingClientRect();
+        const outer: DOMRect = root.getBoundingClientRect();
+        const ratio: number = box.width / scale.width;
+        const at: number = box.left - outer.left + px(x) * ratio;
+        const flip: boolean = at + 16 + tip.offsetWidth > outer.width;
+        const left: number = Math.max(0, flip ? at - 16 - tip.offsetWidth : at + 16);
+        const top: number = box.top - outer.top + scale.top * ratio;
         tip.style.transform = 'translate(' + left + 'px,' + top + 'px)';
         cursor.style.visibility = tip.style.visibility = 'visible';
     }
 
-    function showPosition(x) {
+    function showPosition(x: number): void {
         segment = 0;
         while (segment < points.length - 2 && points[segment + 1][0] <= x) segment++;
         const [start, height] = points[segment];
-        const end = points[segment + 1][0];
-        const here = [...buildings.keys()].filter(i => buildings[i][0] <= x && x < buildings[i][1]);
+        const end: number = points[segment + 1][0];
+        const here: number[] = [...buildings.keys()].filter(i => buildings[i][0] <= x && x < buildings[i][1]);
         if (!selection) mark(here, [segment]);
         place(x, height, start, end,
             ['Height ' + height, 'x ' + start + ' to ' + end, count(here.length, 'building') + ' here']);
@@ -171,32 +188,32 @@ function attachReadout(root, { points, buildings, scale }) {
      * Points out one entry in the chart. The tooltip describes it unless given other
      * lines. Highlights only change if nothing is selected, so a selection stays put.
      */
-    function showEntry(kind, i, lines) {
-        const entry = { kind, ids: [i] };
-        const link = describe(entry)[1];
+    function showEntry(kind: Kind, i: number, lines?: string[]): void {
+        const entry: Entries = { kind, ids: [i] };
+        const link: string = describe(entry)[1];
         if (!selection) markEntries(entry);
         if (kind === 'input') {
             const [l, r, h] = buildings[i];
             place((l + r) / 2, h, l, l, lines ?? ['Height ' + h, 'x ' + l + ' to ' + r, link]);
         } else {
             const [x, h] = points[i];
-            const end = i + 1 < points.length ? points[i + 1][0] : x;
+            const end: number = i + 1 < points.length ? points[i + 1][0] : x;
             place(x, h, x, end, lines ?? ['Height ' + h, 'from x ' + x, link]);
         }
     }
 
     /** Ends a hover, falling back to the selected entries if there are any. */
-    function hide() {
+    function hide(): void {
         if (selection) markEntries(selection);
         else mark([], []);
         cursor.style.visibility = tip.style.visibility = 'hidden';
     }
 
     /** Replaces the selection; an empty list of ids clears it. */
-    function select(kind, ids) {
+    function select(kind: Kind, ids: number[]): void {
         selection = ids.length > 0 ? { kind, ids } : null;
-        for (const [name, items] of [['input', inputs], ['output', outputs]]) {
-            items.forEach((item, i) => item.setAttribute('aria-selected', selection?.kind === name && ids.includes(i)));
+        for (const [name, items] of [['input', inputs], ['output', outputs]] as const) {
+            items.forEach((item, i) => item.setAttribute('aria-selected', String(selection?.kind === name && ids.includes(i))));
         }
         if (selection) {
             const [what, link] = describe(selection);
@@ -207,7 +224,7 @@ function attachReadout(root, { points, buildings, scale }) {
     }
 
     /** Shows the selection as a whole, with the crosshair at the entry last touched. */
-    function showSelection(kind, i) {
+    function showSelection(kind: Kind, i: number): void {
         if (!selection || selection.ids.length === 1) {
             showEntry(kind, i);
         } else {
@@ -221,24 +238,25 @@ function attachReadout(root, { points, buildings, scale }) {
      * Makes a list selectable: click for one entry, drag or Shift for a range, and
      * Ctrl or Cmd to add to or remove from what is already selected.
      */
-    function setUpList(kind, items) {
-        const list = root.querySelector('.' + kind);
-        let anchor = 0; // where a range starts
+    function setUpList(kind: Kind, items: HTMLElement[]): void {
+        const list: Element = root.querySelector('.' + kind)!;
+        let anchor: number = 0; // where a range starts
 
-        const current = () => selection?.kind === kind ? selection.ids : [];
-        const range = (a, b) => [...items.keys()].slice(Math.min(a, b), Math.max(a, b) + 1);
-        const selectRange = i => {
+        const current = (): number[] => selection?.kind === kind ? selection.ids : [];
+        const range = (a: number, b: number): number[] => [...items.keys()].slice(Math.min(a, b), Math.max(a, b) + 1);
+        const selectRange = (i: number): void => {
             select(kind, range(anchor, i));
             showSelection(kind, i);
         };
-        const selectOne = i => {
+        const selectOne = (i: number): void => {
             anchor = i;
             select(kind, [i]);
             showSelection(kind, i);
         };
-        const extendDrag = i => {
-            const ids = range(anchor, i);
-            const kept = drag.base.filter(id => !ids.includes(id));
+        const extendDrag = (i: number): void => {
+            if (!drag) return;
+            const ids: number[] = range(anchor, i);
+            const kept: number[] = drag.base.filter(id => !ids.includes(id));
             select(kind, drag.removes ? kept : [...kept, ...ids]);
             showSelection(kind, i);
         };
@@ -252,8 +270,8 @@ function attachReadout(root, { points, buildings, scale }) {
                 // Dragging a finger scrolls the page, so touch only taps (see click).
                 if (event.pointerType === 'touch' || event.button !== 0) return;
                 if (event.shiftKey) return selectRange(i);
-                const adds = event.ctrlKey || event.metaKey;
-                const before = current();
+                const adds: boolean = event.ctrlKey || event.metaKey;
+                const before: number[] = current();
                 anchor = i;
                 drag = { kind, base: adds ? before : [], removes: adds && before.includes(i) };
                 extendDrag(i);
@@ -265,7 +283,7 @@ function attachReadout(root, { points, buildings, scale }) {
                 if (!drag && item.matches(':focus-visible')) showEntry(kind, i);
             });
             item.addEventListener('keydown', event => {
-                const target = { ArrowUp: i - 1, ArrowDown: i + 1, Home: 0, End: items.length - 1 }[event.key];
+                const target: number | undefined = { ArrowUp: i - 1, ArrowDown: i + 1, Home: 0, End: items.length - 1 }[event.key];
                 if (event.key === 'Enter' || event.key === ' ') selectOne(i);
                 else if (target === undefined) return;
                 else if (items[target]) {
@@ -280,28 +298,28 @@ function attachReadout(root, { points, buildings, scale }) {
         list.addEventListener('focusout', hide);
     }
 
-    function showSegment(i) {
-        const n = Math.max(0, Math.min(points.length - 2, i));
+    function showSegment(i: number): void {
+        const n: number = Math.max(0, Math.min(points.length - 2, i));
         showPosition((points[n][0] + points[n + 1][0]) / 2);
     }
 
     /** Selects the key point that starts the stretch of skyline last pointed at. */
-    function selectSegment() {
+    function selectSegment(): void {
         select('output', [segment]);
-        markEntries(selection);
+        markEntries({ kind: 'output', ids: [segment] });
     }
 
-    function onPointer(event) {
+    function onPointer(event: PointerEvent): void {
         if (drag) return;
-        const box = svg.getBoundingClientRect();
-        const x = scale.x0 + ((event.clientX - box.left) * scale.width / box.width - scale.left) / scale.kx;
+        const box: DOMRect = svg.getBoundingClientRect();
+        const x: number = scale.x0 + ((event.clientX - box.left) * scale.width / box.width - scale.left) / scale.kx;
         showPosition(Math.max(scale.x0, Math.min(scale.x1, x)));
     }
 
     window.addEventListener('pointerup', () => { drag = null; });
     window.addEventListener('pointercancel', () => { drag = null; });
 
-    function clear() {
+    function clear(): void {
         drag = null;
         select('input', []);
         hide();
@@ -310,9 +328,9 @@ function attachReadout(root, { points, buildings, scale }) {
     // Clicking anything but an entry or the chart clears the selection. A mouse does so
     // on press, so that a drag may end outside the list;
     // touch does so on release, which never comes if the finger scrolls the page.
-    function clearOutside(event) {
-        const onScrollbar = event.clientX >= document.documentElement.clientWidth;
-        if (selection && !onScrollbar && !event.target.closest('.skyline li, .skyline svg')) clear();
+    function clearOutside(event: PointerEvent): void {
+        const onScrollbar: boolean = event.clientX >= document.documentElement.clientWidth;
+        if (selection && !onScrollbar && !(event.target as Element).closest('.skyline li, .skyline svg')) clear();
     }
     document.addEventListener('pointerdown', event => {
         if (event.pointerType !== 'touch' && event.button === 0) clearOutside(event);
@@ -333,7 +351,7 @@ function attachReadout(root, { points, buildings, scale }) {
     svg.addEventListener('blur', hide);
     svg.addEventListener('keydown', event => {
         if (event.key === 'Enter') selectSegment();
-        const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+        const step: number | undefined = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
         if (!step) return;
         event.preventDefault();
         showSegment(segment + step);
@@ -342,16 +360,13 @@ function attachReadout(root, { points, buildings, scale }) {
 
 /**
  * Picks round tick values covering [min, max].
- * @param {number} min
- * @param {number} max
- * @param {number} target - Approximate number of intervals.
- * @returns {number[]}
+ * @param target - Approximate number of intervals.
  */
-function niceTicks(min, max, target) {
-    const raw = (max - min) / target;
-    const power = 10 ** Math.floor(Math.log10(raw));
-    const step = [1, 2, 5, 10].find(m => m * power >= raw) * power;
-    const ticks = [];
+function niceTicks(min: number, max: number, target: number): number[] {
+    const raw: number = (max - min) / target;
+    const power: number = 10 ** Math.floor(Math.log10(raw));
+    const step: number = [1, 2, 5, 10].find(m => m * power >= raw)! * power;
+    const ticks: number[] = [];
     for (let i = Math.ceil(min / step); i * step <= max; i++) {
         ticks.push(Number((i * step).toPrecision(12)));
     }
@@ -361,47 +376,45 @@ function niceTicks(min, max, target) {
 /**
  * Renders the skyline over its buildings as an SVG chart, with the input and
  * output data listed below it and linked to it on hover.
- * @param {number[][]} points - Skyline key points as [x, height].
- * @param {number[][]} buildings - Buildings as [left, right, height].
- * @returns {string} HTML fragment.
+ * @returns An HTML fragment.
  */
-export function renderSkylineChart(points, buildings) {
+export function renderSkylineChart(points: KeyPoint[], buildings: Building[]): string {
     // Number() keeps anything unexpected in input.json from reaching the markup.
-    points = points.map(p => p.map(Number));
-    buildings = buildings.map(b => b.map(Number));
+    points = points.map(([x, h]) => [Number(x), Number(h)]);
+    buildings = buildings.map(([l, r, h]) => [Number(l), Number(r), Number(h)]);
 
-    const x0 = points[0][0];
-    const x1 = points[points.length - 1][0];
-    const peak = points.reduce((best, p, i) => p[1] > points[best][1] ? i : best, 0);
-    const maxHeight = points[peak][1];
+    const x0: number = points[0][0];
+    const x1: number = points[points.length - 1][0];
+    const peak: number = points.reduce((best, p, i) => p[1] > points[best][1] ? i : best, 0);
+    const maxHeight: number = points[peak][1];
 
-    const kx = (WIDTH - MARGIN.left - MARGIN.right) / (x1 - x0);
-    const ky = (BASELINE - MARGIN.top) / maxHeight;
-    const px = x => Number((MARGIN.left + (x - x0) * kx).toFixed(2));
-    const py = h => Number((BASELINE - h * ky).toFixed(2));
+    const kx: number = (WIDTH - MARGIN.left - MARGIN.right) / (x1 - x0);
+    const ky: number = (BASELINE - MARGIN.top) / maxHeight;
+    const px = (x: number): number => Number((MARGIN.left + (x - x0) * kx).toFixed(2));
+    const py = (h: number): number => Number((BASELINE - h * ky).toFixed(2));
 
-    const yTicks = niceTicks(0, maxHeight, 5).map(h =>
+    const yTicks: string = niceTicks(0, maxHeight, 5).map(h =>
         (h === 0 ? '' : `<line class="grid" x1="${MARGIN.left}" x2="${WIDTH - MARGIN.right}" y1="${py(h)}" y2="${py(h)}"/>`) +
         `<text x="${MARGIN.left - 10}" y="${py(h)}" dy=".35em" text-anchor="end">${h}</text>`).join('');
-    const xTicks = niceTicks(x0, x1, 10).map(x =>
+    const xTicks: string = niceTicks(x0, x1, 10).map(x =>
         `<text x="${px(x)}" y="${BASELINE + 20}" text-anchor="middle">${x}</text>`).join('');
 
-    const blocks = buildings.map(([l, r, h]) =>
+    const blocks: string = buildings.map(([l, r, h]) =>
         `<rect class="building" x="${px(l)}" y="${py(h)}" width="${px(r) - px(l)}" height="${BASELINE - py(h)}"/>`).join('');
 
-    const outline = `M${px(x0)} ${BASELINE}` + points.map(([x, h]) => `H${px(x)}V${py(h)}`).join('');
-    const crowded = points.length > MAX_DOTS ? ' crowded' : '';
-    const dots = points.map(([x, h]) =>
+    const outline: string = `M${px(x0)} ${BASELINE}` + points.map(([x, h]) => `H${px(x)}V${py(h)}`).join('');
+    const crowded: string = points.length > MAX_DOTS ? ' crowded' : '';
+    const dots: string = points.map(([x, h]) =>
         `<circle class="dot key${crowded}" cx="${px(x)}" cy="${py(h)}" r="4"/>`).join('');
 
-    const peakX = (px(points[peak][0]) + px(points[peak + 1][0])) / 2;
-    const item = (position, h, i) => `<li role="option" aria-selected="false" tabindex="${i === 0 ? 0 : -1}"><span><i>x</i> ${position}</span><span><i>height</i> <b>${h}</b></span></li>`;
-    const inputItems = buildings.map(([l, r, h], i) => item(`${l} <i>to</i> ${r}`, h, i)).join('');
-    const outputItems = points.map(([x, h], i) => item(x, h, i)).join('');
-    const data = JSON.stringify({
+    const peakX: number = (px(points[peak][0]) + px(points[peak + 1][0])) / 2;
+    const item = (position: string | number, h: number, i: number): string => `<li role="option" aria-selected="false" tabindex="${i === 0 ? 0 : -1}"><span><i>x</i> ${position}</span><span><i>height</i> <b>${h}</b></span></li>`;
+    const inputItems: string = buildings.map(([l, r, h], i) => item(`${l} <i>to</i> ${r}`, h, i)).join('');
+    const outputItems: string = points.map(([x, h], i) => item(x, h, i)).join('');
+    const data: ChartData = {
         points, buildings,
         scale: { x0, x1, kx, ky, left: MARGIN.left, top: MARGIN.top, base: BASELINE, width: WIDTH },
-    });
+    };
 
     return `<style>${STYLE}</style>
 <div class="skyline">
@@ -425,6 +438,6 @@ ${xTicks}
 <section><h2>Output: ${points.length} key points</h2><p>Where the skyline changes, and the height from there on</p><ul class="output" role="listbox" aria-multiselectable="true" aria-label="Output key points">${outputItems}</ul></section>
 </div>
 <div class="tip"><b></b><div></div><div></div></div>
-<script>(${attachReadout})(document.currentScript.parentElement, ${data});</script>
+<script>(${attachReadout})(document.currentScript.parentElement, ${JSON.stringify(data)});</script>
 </div>`;
 }

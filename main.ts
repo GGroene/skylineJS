@@ -1,20 +1,19 @@
-import { createServer } from 'http';
-import { SkylineTransform } from './getSkyline.js';
-import { InputMapTransform, VisualizerTransform, renderSideView } from './output.js';
-import { createLiveReload } from './liveReload.js';
+import { createServer, type IncomingMessage, type ServerResponse } from 'http';
+import { SkylineTransform } from './getSkyline';
+import { VisualizerTransform } from './output';
+import { createLiveReload, type LiveReload } from './liveReload';
 import { Readable } from 'stream';
 import { pipeline } from 'stream';
 import fs from 'fs';
+import type { Building } from './types';
 
 /**
  * Creates a Readable stream from an array of data in object mode.
- * @param {Array} data 
- * @returns {Readable}
  */
-function createInputStream(data) {
+function createInputStream(data: Building[]): Readable {
     return new Readable({
         objectMode: true,
-        read() {
+        read(): void {
             for (const item of data) {
                 this.push(item);
             }
@@ -23,22 +22,22 @@ function createInputStream(data) {
     });
 }
 
-// Only with --live, which `npm run dev` passes.
-const liveReload = process.argv.includes('--live') ? createLiveReload(['./input.json']) : null;
+// Only with --live, which `bun dev` passes.
+const liveReload: LiveReload | null = process.argv.includes('--live') ? createLiveReload(['./input.json']) : null;
 
 /**
  * Starts an HTTP server that provides a visual representation of a skyline problem.
  * The server listens on port 42069.
  */
-createServer(async function(req, res) {
+createServer(async function(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (liveReload?.handle(req, res)) return;
 
     res.writeHead(200, { 'Content-Type': 'text/html' });
     if (liveReload) res.write(liveReload.script());
 
-    let input;
+    let input: Building[];
     try {
-        const rawData = fs.readFileSync('./input.json', 'utf8');
+        const rawData: string = fs.readFileSync('./input.json', 'utf8');
         input = JSON.parse(rawData);
     } catch (err) {
         console.error("Error reading input.json:", err);
@@ -54,21 +53,18 @@ createServer(async function(req, res) {
 
     try {
         // Stream the output calculation
-        await new Promise((resolve, reject) => {
+        await new Promise<void>((resolve, reject) => {
             pipeline(
                 createInputStream(input),
                 new SkylineTransform(),
                 new VisualizerTransform(input),
                 res,
-                (err) => {
+                (err: NodeJS.ErrnoException | null): void => {
                     if (err) reject(err);
                     else resolve();
                 }
             );
         });
-
-        res.write("</div>");
-        res.end();
     } catch (err) {
         console.error("Pipeline error:", err);
         if (!res.destroyed) {

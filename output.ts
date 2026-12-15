@@ -1,5 +1,6 @@
-import { Transform } from 'stream';
-import { renderSkylineChart } from './skylineChart.js';
+import { Transform, type TransformCallback } from 'stream';
+import { renderSkylineChart } from './skylineChart';
+import type { Building, KeyPoint } from './types';
 
 /**
  * A Transform stream that converts building data into HTML strings.
@@ -9,8 +10,8 @@ export class InputMapTransform extends Transform {
         super({ objectMode: true });
     }
 
-    _transform(building, encoding, callback) {
-        const html = `[${building[0]}, ${building[1]}: ${building[2]}]<br>`;
+    override _transform(building: Building, _encoding: BufferEncoding, callback: TransformCallback): void {
+        const html: string = `[${building[0]}, ${building[1]}: ${building[2]}]<br>`;
         this.push(html);
         callback();
     }
@@ -22,21 +23,21 @@ export class InputMapTransform extends Transform {
  * The chart's scales need every point, so output is only pushed once the input ends.
  */
 export class VisualizerTransform extends Transform {
+    private points: KeyPoint[] = [];
+
     /**
-     * @param {number[][]} buildings - Buildings drawn behind the skyline, as [left, right, height].
+     * @param buildings - Buildings drawn behind the skyline.
      */
-    constructor(buildings = []) {
+    constructor(private buildings: Building[] = []) {
         super({ objectMode: true });
-        this.buildings = buildings;
-        this.points = [];
     }
 
-    _transform(point, encoding, callback) {
+    override _transform(point: KeyPoint, _encoding: BufferEncoding, callback: TransformCallback): void {
         this.points.push(point);
         callback();
     }
 
-    _flush(callback) {
+    override _flush(callback: TransformCallback): void {
         this.push(this.points.length > 0
             ? renderSkylineChart(this.points, this.buildings)
             : "<p>input.json contains no buildings.</p>");
@@ -49,13 +50,13 @@ export class VisualizerTransform extends Transform {
  * Renders a side view of the buildings using unicode block elements.
  * This remains a synchronous function as it requires knowledge of all buildings.
  */
-export function renderSideView(buildings) {
-    var width = 0;
+export function renderSideView(buildings: Building[]): string {
+    var width: number = 0;
     for (const [, r,] of buildings) {
         if (r > width) { width = r; }
     }
 
-    const heights = new Array(width).fill(0);
+    const heights: number[] = new Array<number>(width).fill(0);
 
     for (const [l, r, h] of buildings) {
         for (let x = l; x < r && x < width; x++) {
@@ -63,8 +64,8 @@ export function renderSideView(buildings) {
         }
     }
 
-    const maxHeight = Math.max(...heights);
-    let output = '';
+    const maxHeight: number = Math.max(...heights);
+    let output: string = '';
 
     for (let h = maxHeight; h >= 1; h--) {
         if (h >= 10) { output += h.toString() + ' | '; }

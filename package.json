@@ -1,7 +1,7 @@
 {
   "name": "skylinejs",
   "version": "1.0.0",
-  "description": "leetcode 218: skyline problem solution in JS",
+  "description": "leetcode 218: skyline problem solution in TypeScript",
   "keywords": [
     "skyline",
     "leetcode"
@@ -10,9 +10,14 @@
   "author": "Gijs Groeneveld",
   "type": "module",
   "target": "esnext",
-  "main": "main.js",
+  "main": "main.ts",
   "scripts": {
-    "start": "node main.js",
-    "dev": "node --watch main.js --live"
+    "start": "bun main.ts",
+    "dev": "bun --watch main.ts --live",
+    "typecheck": "tsc"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "typescript": "^7.0.2"
   }
 }
