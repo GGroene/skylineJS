@@ -52,11 +52,13 @@ const STYLE = `
 .skyline .data { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 24px 40px; margin-top: 24px; }
 .skyline h2 { margin: 0 0 4px; font-size: 14px; }
 .skyline .data p { margin: 0 0 8px; font-size: 12px; color: var(--ink-2); }
-.skyline ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--cell), 1fr)); margin: 0 -6px; padding: 0; list-style: none; font-size: 12px; }
-.skyline .input { --cell: 116px; }
-.skyline .output { --cell: 84px; }
-.skyline li { padding: 3px 6px; border-radius: 4px; white-space: nowrap; cursor: default; }
-.skyline li.on { background: var(--line); color: #ffffff; }
+.skyline ul { columns: var(--cell); column-gap: 12px; margin: 0 -6px; padding: 0; list-style: none; font-size: 12px; }
+.skyline .input { --cell: 210px; }
+.skyline .output { --cell: 150px; }
+.skyline li { display: flex; break-inside: avoid; justify-content: space-between; gap: 12px; font-variant-numeric: tabular-nums; padding: 3px 6px; border-radius: 4px; white-space: nowrap; cursor: default; }
+.skyline li i { font-style: normal; color: var(--ink-2); }
+.skyline li b { display: inline-block; min-width: 3ch; text-align: right; }
+.skyline li.on, .skyline li.on i { background: var(--line); color: #ffffff; }
 `;
 
 /**
@@ -223,7 +225,9 @@ export function renderSkylineChart(points, buildings) {
         `<circle class="dot" cx="${px(x)}" cy="${py(h)}" r="4"/>`).join('');
 
     const peakX = (px(points[peak][0]) + px(points[peak + 1][0])) / 2;
-    const items = rows => rows.map(row => `<li>[${row.join(', ')}]</li>`).join('');
+    const item = (position, h) => `<li><span><i>x</i> ${position}</span><span><i>height</i> <b>${h}</b></span></li>`;
+    const inputItems = buildings.map(([l, r, h]) => item(`${l} <i>to</i> ${r}`, h)).join('');
+    const outputItems = points.map(([x, h]) => item(x, h)).join('');
     const data = JSON.stringify({
         points, buildings,
         scale: { x0, x1, kx, ky, left: MARGIN.left, top: MARGIN.top, base: BASELINE, width: WIDTH },
@@ -246,8 +250,8 @@ ${xTicks}
 </svg>
 </div>
 <div class="data">
-<section><h2>Input: ${buildings.length} buildings</h2><p>[left, right, height]</p><ul class="input">${items(buildings)}</ul></section>
-<section><h2>Output: ${points.length} key points</h2><p>[x, height]</p><ul class="output">${items(points)}</ul></section>
+<section><h2>Input: ${buildings.length} buildings</h2><p>Each spans x from its left to its right edge, at one height</p><ul class="input">${inputItems}</ul></section>
+<section><h2>Output: ${points.length} key points</h2><p>Where the skyline changes, and the height from there on</p><ul class="output">${outputItems}</ul></section>
 </div>
 <div class="tip"><b></b><div></div><div></div></div>
 <script>(${attachReadout})(document.currentScript.parentElement, ${data});</script>

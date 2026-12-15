@@ -8,4 +8,4 @@ To stop running the server, terminate the process (`Ctrl+C` on a unix terminal).
 
 For development, use `npm run dev` instead: it restarts the server when a source file changes, and reloads open pages when the code or `input.json` changes.
 
-the skyline is drawn at `http://localhost:42069` as an SVG chart on top of the "buildings" that form it, with the input buildings `[left, right, height]` and the output points `[x, height]` listed below. Chart and lists are linked: hover over a position in the chart to highlight its data, or over an entry in the lists to find it in the chart. The chart can also be focused and stepped through with the left/right arrow keys.
+the skyline is drawn at `http://localhost:42069` as an SVG chart on top of the "buildings" that form it, with the input buildings (left edge, right edge and height) and the output points (x and height) listed below. Chart and lists are linked: hover over a position in the chart to highlight its data, or over an entry in the lists to find it in the chart. The chart can also be focused and stepped through with the left/right arrow keys.
