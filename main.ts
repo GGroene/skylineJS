@@ -4,7 +4,7 @@ import { VisualizerTransform } from './output';
 import { createLiveReload, type LiveReload } from './liveReload';
 import { Readable } from 'stream';
 import { pipeline } from 'stream';
-import fs from 'fs';
+import { INPUT_DIR, listInputs, readInput, renderInputPicker } from './inputs';
 import type { Building } from './types';
 
 /**
@@ -23,7 +23,7 @@ function createInputStream(data: Building[]): Readable {
 }
 
 // Only with --live, which `bun dev` passes.
-const liveReload: LiveReload | null = process.argv.includes('--live') ? createLiveReload(['./input.json']) : null;
+const liveReload: LiveReload | null = process.argv.includes('--live') ? createLiveReload([INPUT_DIR, ...listInputs().map(name => `${INPUT_DIR}/${name}.json`)]) : null;
 
 /**
  * Starts an HTTP server that provides a visual representation of a skyline problem.
@@ -32,24 +32,36 @@ const liveReload: LiveReload | null = process.argv.includes('--live') ? createLi
 createServer(async function(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (liveReload?.handle(req, res)) return;
 
-    res.writeHead(200, { 'Content-Type': 'text/html' });
-    if (liveReload) res.write(liveReload.script());
+    const names: string[] = listInputs();
+    const requested: string | null = new URL(req.url ?? '/', 'http://localhost').searchParams.get('input');
+    const name: string = requested ?? names[0];
+
+    // Only listed names are read, so a request can't reach other files.
+    if (!names.includes(name)) {
+        res.writeHead(404, { 'Content-Type': 'text/plain' });
+        res.end("No such input");
+        return;
+    }
 
     let input: Building[];
     try {
-        const rawData: string = fs.readFileSync('./input.json', 'utf8');
-        input = JSON.parse(rawData);
+        input = readInput(name);
     } catch (err) {
-        console.error("Error reading input.json:", err);
-        res.statusCode = 500;
+        console.error(`Error reading input ${name}:`, err);
+        res.writeHead(500, { 'Content-Type': 'text/html' });
+        // Lets the page recover by itself once the file is fixed.
+        if (liveReload) res.write(liveReload.script());
         res.end("Error reading input data");
         return;
     }
 
-    console.log("input loaded successfully");
+    console.log(`input ${name} loaded successfully`);
 
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    if (liveReload) res.write(liveReload.script());
     res.write("<div style=\"font-family:Noto Sans Mono\">");
     res.write("<h1>skyline problem</h1>");
+    res.write(renderInputPicker(names, name));
 
     try {
         // Stream the output calculation

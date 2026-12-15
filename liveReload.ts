@@ -29,7 +29,8 @@ export interface LiveReload {
  * Keeps open pages up to date during development. A restart by `bun --watch` gives
  * a new version, and so does a change to one of the data files, which are read on
  * every request and so need no restart.
- * @param dataFiles - Files outside the module graph to watch.
+ * @param dataFiles - Files or folders outside the module graph to watch. A folder
+ * only reports files being added or removed.
  */
 export function createLiveReload(dataFiles: string[]): LiveReload {
     const clients: Set<ServerResponse> = new Set();

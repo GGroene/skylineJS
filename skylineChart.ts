@@ -381,7 +381,10 @@ function niceTicks(min: number, max: number, target: number): number[] {
 export function renderSkylineChart(points: KeyPoint[], buildings: Building[]): string {
     // Number() keeps anything unexpected in input.json from reaching the markup.
     points = points.map(([x, h]) => [Number(x), Number(h)]);
-    buildings = buildings.map(([l, r, h]) => [Number(l), Number(r), Number(h)]);
+    // Input files may list buildings in any order; from left to right is easier to follow.
+    buildings = buildings
+        .map(([l, r, h]): Building => [Number(l), Number(r), Number(h)])
+        .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
 
     const x0: number = points[0][0];
     const x1: number = points[points.length - 1][0];

@@ -40,7 +40,7 @@ export class VisualizerTransform extends Transform {
     override _flush(callback: TransformCallback): void {
         this.push(this.points.length > 0
             ? renderSkylineChart(this.points, this.buildings)
-            : "<p>input.json contains no buildings.</p>");
+            : "<p>This input contains no buildings.</p>");
         this.push("</div>");
         callback();
     }
