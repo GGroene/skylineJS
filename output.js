@@ -1,3 +1,8 @@
+/**
+ * Formats the input building data into an HTML string for display.
+ * @param {number[][]} input - Array of buildings as [left, right, height].
+ * @returns {string} HTML string representing the input buildings.
+ */
 export function inputmap(input) {
     var inputres = "";
     for (var i = 0; i < input.length; i++) {
@@ -6,6 +11,11 @@ export function inputmap(input) {
     return inputres;
 }
 
+/**
+ * Exports the skyline map into an HTML visual representation and a formatted string.
+ * @param {number[][]} map - Array of skyline key points [x, height].
+ * @returns {[number, string]} A tuple containing the maximum value as a number and the HTML visual string.
+ */
 export function exportmap(map) {
     const [maxval, mapres] = mapdata(map)
 
@@ -58,6 +68,11 @@ export function exportmap(map) {
     return [mapres, htmlVisual]
 }
 
+/**
+ * Helper function to extract the max value and format the skyline map for display.
+ * @param {number[][]} map - Array of skyline key points [x, height].
+ * @returns {[number, string]} A tuple containing the maximum height and the formatted map string.
+ */
 function mapdata(map) {
     var mapres = "";
     var maxval = 0;
@@ -69,6 +84,11 @@ function mapdata(map) {
     return [maxval, mapres];
 }
 
+/**
+ * Renders a side view of the buildings in the terminal/console using unicode block elements.
+ * @param {number[][]} buildings - Array of buildings as [left, right, height].
+ * @returns {string} A text-based side view representation of the skyline.
+ */
 export function renderSideView(buildings) {
     var width = 0
     for (const [,r,] of buildings) {

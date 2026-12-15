@@ -1,3 +1,11 @@
+/**
+ * Solves the skyline problem given a list of buildings.
+ * Each building is represented as an array [left, right, height].
+ * The function returns a list of key points [x, height] that define the skyline.
+ * 
+ * @param {number[][]} buildings - An array of buildings, each as [left, right, height].
+ * @returns {number[][]} - A list of key points [x, height] representing the skyline.
+ */
 export function getSkyline(buildings) {
     var points = []
     var i = 0
