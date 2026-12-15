@@ -1,34 +1,78 @@
 import { createServer } from 'http';
-import { getSkyline } from './getSkyline.js';
-import { inputmap, exportmap, renderSideView } from './output.js';
+import { SkylineTransform } from './getSkyline.js';
+import { InputMapTransform, VisualizerTransform, renderSideView } from './output.js';
+import { Readable } from 'stream';
+import { pipeline } from 'stream';
+import fs from 'fs';
+
+/**
+ * Creates a Readable stream from an array of data in object mode.
+ * @param {Array} data 
+ * @returns {Readable}
+ */
+function createInputStream(data) {
+    return new Readable({
+        objectMode: true,
+        read() {
+            for (const item of data) {
+                this.push(item);
+            }
+            this.push(null);
+        }
+    });
+}
 
 /**
  * Starts an HTTP server that provides a visual representation of a skyline problem.
  * The server listens on port 42069.
  */
-createServer(function(_, res) {
+createServer(async function(_, res) {
     res.writeHead(200, { 'Content-Type': 'text/html' });
-    const input = [[0, 5, 7], [4, 11, 9], [5, 10, 12], [10, 13, 7], [15, 20, 7], [15, 20, 12], [20, 25, 7], [22, 23, 14]];
-    // const input = [[2,9,10],[3,7,15],[5,12,12],[15,20,10],[19,24,8]];
-    const map = getSkyline(input);
 
-    var inputres = inputmap(input);
-    const [mapres, htmlVisual] = exportmap(map);
+    let input;
+    try {
+        const rawData = fs.readFileSync('./input.json', 'utf8');
+        input = JSON.parse(rawData);
+    } catch (err) {
+        console.error("Error reading input.json:", err);
+        res.statusCode = 500;
+        res.end("Error reading input data");
+        return;
+    }
 
-    console.log("loaded sucessfully");
-    console.log("");
-    console.log(renderSideView(input))
-    console.log("");
+    console.log("input loaded successfully");
 
-    const html = `<div style="font-family:Noto Sans Mono">
-    <h1>skyline problem</h1>
-    <h2>input data</h2>
-    ${inputres}
-    <h2>output data</h2>
-    ${mapres}
-    <h2>visual</h2>
-    ${htmlVisual}
-    </div>`;
+    res.write("<div style=\"font-family:Noto Sans Mono\">");
+    res.write("<h1>skyline problem</h1>");
+    res.write("<h2>input data</h2>");
+    
+    // Dump the input data manually
+    res.write(input.map(b => `[${b[0]}, ${b[1]}: ${b[2]}]<br>`).join(''));
 
-    res.end(html);
+    res.write("<h2>output data</h2>");
+
+    try {
+        // Stream the output calculation
+        await new Promise((resolve, reject) => {
+            pipeline(
+                createInputStream(input),
+                new SkylineTransform(),
+                new VisualizerTransform(),
+                res,
+                (err) => {
+                    if (err) reject(err);
+                    else resolve();
+                }
+            );
+        });
+
+        res.write("</div>");
+        res.end();
+    } catch (err) {
+        console.error("Pipeline error:", err);
+        if (!res.destroyed) {
+            res.statusCode = 500;
+            res.end("Internal Server Error");
+        }
+    }
 }).listen(42069);

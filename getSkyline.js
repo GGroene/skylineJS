@@ -1,71 +1,66 @@
-/**
- * Solves the skyline problem given a list of buildings.
- * Each building is represented as an array [left, right, height].
- * The function returns a list of key points [x, height] that define the skyline.
- * 
- * @param {number[][]} buildings - An array of buildings, each as [left, right, height].
- * @returns {number[][]} - A list of key points [x, height] representing the skyline.
- */
-export function getSkyline(buildings) {
-    var points = []
-    var i = 0
-    for (let [x1, x2, h] of buildings) {
-        i++
-        points.push([x1, h], [x2, -i])
-    }
-    points.sort((a, b) => { return a[0] - b[0] })
+import { Transform } from 'stream';
 
-    var heights = [0]
-    var current = []
-    var res = []
-    var lastx = []
-    var top
-    for (let [x, h] of points) {
-        if (h > 0) {
-            heights.push(h)
-            //method 1
-            // top = Math.max(...heights)
-            //end
-            //method 2
-            top = heights[0]
-            for (let i=1; i<heights.length; i++) {
-                if (top < heights[i]) {top = heights[i]} 
+/**
+ * A Transform stream that takes building data [x1, x2, height] and 
+ * outputs skyline key points [x, height].
+ */
+export class SkylineTransform extends Transform {
+    constructor() {
+        super({ objectMode: true });
+        this.events = [];
+        this.activeHeights = new Map();
+        this.prevMaxH = 0;
+    }
+
+    /**
+     * Processes each building and stores its start and end events.
+     * @param {number[]} building - [x1, x2, height]
+     * @param {Buffer} encoding 
+     * @param {Function} callback 
+     */
+    _transform(building, encoding, callback) {
+        const [x1, x2, h] = building;
+        this.events.push([x1, h, 1]);  // Start event
+        this.events.push([x2, -h, -1]); // End event
+        callback();
+    }
+
+    /**
+     * Processes all events to generate the skyline.
+     * @param {Function} callback 
+     */
+    _flush(callback) {
+        // Sort events by x
+        this.events.sort((a, b) => a[0] - b[0]);
+
+        let i = 0;
+        while (i < this.events.length) {
+            const currentX = this.events[i][0];
+            
+            // Process all events at the current x
+            while (i < this.events.length && this.events[i][0] === currentX) {
+                const [x, h, type] = this.events[i];
+                if (type === 1) {
+                    this.activeHeights.set(h, (this.activeHeights.get(h) || 0) + 1);
+                } else {
+                    const height = -h; // h is -height for end events
+                    const count = this.activeHeights.get(height);
+                    if (count === 1) this.activeHeights.delete(height);
+                    else this.activeHeights.set(height, count - 1);
+                }
+                i++;
             }
-            //end
-            if (x === lastx[lastx.length - 1]) {
-                h = Math.max(current[current.length - 1], h)
-                current.pop()
-                res.pop()
-                lastx.pop()
+
+            let currentMaxH = 0;
+            for (const height of this.activeHeights.keys()) {
+                if (height > currentMaxH) currentMaxH = height;
             }
-            if (h === top && h !== current[current.length - 1]) {
-                current.push(h)
-                res.push([x, h])
-                lastx.push(x)
-            }
-        } else {
-            heights[-h] = 0
-            //method 1
-            // top = Math.max(...heights)
-            //end
-            //method 2
-            top = heights[0]
-            for (let i=1; i<heights.length; i++) {
-                if (top < heights[i]) {top = heights[i]} 
-            }
-            //end
-            if (x === lastx[lastx.length - 1]) {
-                current.pop()
-                res.pop()
-                lastx.pop()
-            }
-            if (current[current.length - 1] > top) {
-                current.push(top)
-                res.push([x, top])
-                lastx.push(x)
+
+            if (currentMaxH !== this.prevMaxH) {
+                this.push([currentX, currentMaxH]);
+                this.prevMaxH = currentMaxH;
             }
         }
+        callback();
     }
-    return res
 }
-
