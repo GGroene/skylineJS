@@ -44,12 +44,13 @@ createServer(async function(_, res) {
 
     res.write("<div style=\"font-family:Noto Sans Mono\">");
     res.write("<h1>skyline problem</h1>");
-    res.write("<h2>input data</h2>");
+    // Input and output sit side by side; VisualizerTransform adds the output column and closes the row.
+    res.write("<div style=\"display:flex;gap:64px\">");
+    res.write("<div><h2>input data</h2>");
     
     // Dump the input data manually
     res.write(input.map(b => `[${b[0]}, ${b[1]}: ${b[2]}]<br>`).join(''));
-
-    res.write("<h2>output data</h2>");
+    res.write("</div>");
 
     try {
         // Stream the output calculation
@@ -57,7 +58,7 @@ createServer(async function(_, res) {
             pipeline(
                 createInputStream(input),
                 new SkylineTransform(),
-                new VisualizerTransform(),
+                new VisualizerTransform(input),
                 res,
                 (err) => {
                     if (err) reject(err);

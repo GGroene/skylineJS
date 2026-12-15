@@ -1,4 +1,5 @@
 import { Transform } from 'stream';
+import { renderSkylineChart } from './skylineChart.js';
 
 /**
  * A Transform stream that converts building data into HTML strings.
@@ -16,13 +17,17 @@ export class InputMapTransform extends Transform {
 }
 
 /**
- * A Transform stream that converts skyline points into a visual HTML representation.
- * This implementation uses a two-pass approach internally to calculate bounds,
- * but can still be used in a pipeline.
+ * A Transform stream that collects skyline points and emits them as a column of raw
+ * [x, height] pairs, which closes the row opened in main.js, followed by an SVG chart.
+ * The chart's scales need every point, so output is only pushed once the input ends.
  */
 export class VisualizerTransform extends Transform {
-    constructor() {
+    /**
+     * @param {number[][]} buildings - Buildings drawn behind the skyline, as [left, right, height].
+     */
+    constructor(buildings = []) {
         super({ objectMode: true });
+        this.buildings = buildings;
         this.points = [];
     }
 
@@ -32,64 +37,13 @@ export class VisualizerTransform extends Transform {
     }
 
     _flush(callback) {
-        if (this.points.length === 0) {
-            this.push("");
-            return callback();
+        const list = this.points.map(([x, h]) => `[${x}, ${h}]<br>`).join('');
+        this.push(`<div><h2>output data</h2>${list}</div></div>`);
+        if (this.points.length > 0) {
+            this.push("<h2>visual</h2>");
+            this.push(renderSkylineChart(this.points, this.buildings));
         }
-
-        const maxval = this.points.reduce((max, p) => Math.max(max, p[1]), 0);
-        const maxX = this.points[this.points.length - 1][0];
-        const digits = maxX.toString().length;
-
-        let htmlVisual = "<pre>";
-        let j = 0;
-        
-        for (let i = 0; i <= maxX; i++) {
-            // Advance j to the point that covers the current x
-            while (j + 1 < this.points.length && this.points[j + 1][0] <= i) {
-                j++;
-            }
-
-            let logval = "";
-            for (let d = 1; d < digits; d++) {
-                if (i < 10 ** d) {
-                    logval += " ";
-                    htmlVisual += "&nbsp";
-                }
-            }
-
-            logval += i + " ";
-            htmlVisual += i.toString() + ":&nbsp";
-
-            for (let m = 1; m <= Math.log10(maxval); m++) {
-                if (i < this.points[0][0] || this.points[j][1] < 10 ** m) {
-                    htmlVisual += "&nbsp";
-                }
-            }
-
-            if (i < this.points[0][0]) {
-                htmlVisual += ".&nbsp|&nbsp<br>";
-                continue;
-            }
-            let currentH = this.points[j][1];
-            htmlVisual += (currentH == 0 ? "." : currentH) + "&nbsp|&nbsp";
-
-            for (let k = 0; k < currentH; k++) {
-                htmlVisual += "&#x2588" + "&nbsp";
-                logval += "█";
-            }
-            htmlVisual += "<br>";
-        }
-        htmlVisual += maxX.toString() + ":&nbsp";
-        for (let ii = 1; ii < maxval; ii++) {
-            htmlVisual += "&nbsp";
-        }
-        htmlVisual += ".&nbsp|&nbsp<br>";
-        htmlVisual += "<br>";
-        htmlVisual += "</pre>";
-        htmlVisual += "</div>";
-
-        this.push(htmlVisual);
+        this.push("</div>");
         callback();
     }
 }
