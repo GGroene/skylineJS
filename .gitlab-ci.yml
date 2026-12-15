@@ -1,0 +1,31 @@
+# Runs for merge requests and for pushes to the default branch.
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+default:
+  image: oven/bun:1.4.5
+  interruptible: true
+  before_script:
+    - bun install --frozen-lockfile
+
+typecheck:
+  stage: test
+  script:
+    - bun typecheck
+
+test:
+  stage: test
+  script:
+    - bun test --reporter=junit --reporter-outfile=junit.xml
+  artifacts:
+    when: always
+    reports:
+      junit: junit.xml
+
+# Starts the real server and checks that every input renders.
+smoke:
+  stage: test
+  script:
+    - bun start & bun smoke.ts
