@@ -3,7 +3,7 @@ const HEIGHT = 440;
 const MARGIN = { top: 32, right: 24, bottom: 48, left: 60 };
 const BASELINE = HEIGHT - MARGIN.bottom;
 
-/** Above this many key points the dots would touch, so only the line is drawn. */
+/** Above this many key points the dots would touch, so they only show when highlighted. */
 const MAX_DOTS = 60;
 
 const STYLE = `
@@ -11,7 +11,7 @@ const STYLE = `
 .skyline {
     --surface: #ffffff; --ink: #191919; --ink-2: #666666;
     --grid: #e7e7e7; --axis: #c2c2c2; --ring: rgba(11,11,11,.1);
-    --line: #257de0;
+    --line: #257de0; --wash: rgba(37,125,224,.16);
     position: relative; box-sizing: border-box; max-width: 1128px;
     padding: 20px 24px; border-radius: 12px;
     background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--ring);
@@ -20,7 +20,7 @@ const STYLE = `
     .skyline {
         --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
         --grid: #303030; --axis: #474747; --ring: rgba(255,255,255,.1);
-        --line: #338ced;
+        --line: #338ced; --wash: rgba(51,140,237,.24);
     }
 }
 .skyline .legend { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-bottom: 12px; font-size: 13px; color: var(--ink-2); }
@@ -28,7 +28,7 @@ const STYLE = `
 .skyline .legend i { width: 16px; height: 2px; border-radius: 1px; background: var(--line); }
 .skyline .legend .block { height: 12px; border-radius: 2px; background: var(--ink-2); opacity: .35; }
 .skyline .plot { overflow-x: auto; }
-.skyline svg { display: block; width: 100%; min-width: 680px; height: auto; border-radius: 6px; font-family: inherit; }
+.skyline svg { display: block; width: 100%; min-width: 680px; cursor: pointer; height: auto; border-radius: 6px; font-family: inherit; }
 .skyline svg:focus { outline: none; }
 .skyline svg:focus-visible { outline: 2px solid var(--line); outline-offset: -2px; }
 .skyline text { font-size: 12px; fill: var(--ink-2); font-variant-numeric: tabular-nums; }
@@ -40,6 +40,8 @@ const STYLE = `
 .skyline .area { fill: var(--line); fill-opacity: .1; }
 .skyline .outline { fill: none; stroke: var(--line); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .skyline .dot { fill: var(--line); stroke: var(--surface); stroke-width: 2; }
+.skyline .key.crowded { visibility: hidden; }
+.skyline .key.on { visibility: visible; r: 5px; }
 .skyline .cursor { visibility: hidden; pointer-events: none; }
 .skyline .cursor .band { fill: var(--line); fill-opacity: .16; }
 .skyline .cursor .hair { stroke: var(--ink-2); }
@@ -49,21 +51,28 @@ const STYLE = `
     background: var(--surface); box-shadow: 0 0 0 1px var(--ring), 0 4px 16px rgba(0,0,0,.16);
 }
 .skyline .tip b { display: block; font-size: 15px; color: var(--ink); }
-.skyline .data { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 24px 40px; margin-top: 24px; }
+.skyline .data { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 24px 40px; }
+.skyline .hint { margin: 20px 0; font-size: 12px; color: var(--ink-2); }
 .skyline h2 { margin: 0 0 4px; font-size: 14px; }
 .skyline .data p { margin: 0 0 8px; font-size: 12px; color: var(--ink-2); }
 .skyline ul { columns: var(--cell); column-gap: 12px; margin: 0 -6px; padding: 0; list-style: none; font-size: 12px; }
 .skyline .input { --cell: 210px; }
 .skyline .output { --cell: 150px; }
-.skyline li { display: flex; break-inside: avoid; justify-content: space-between; gap: 12px; font-variant-numeric: tabular-nums; padding: 3px 6px; border-radius: 4px; white-space: nowrap; cursor: default; }
+.skyline li { display: flex; break-inside: avoid; justify-content: space-between; gap: 12px; font-variant-numeric: tabular-nums; padding: 3px 6px; border-radius: 4px; white-space: nowrap; cursor: pointer; user-select: none; -webkit-user-select: none; }
 .skyline li i { font-style: normal; color: var(--ink-2); }
 .skyline li b { display: inline-block; min-width: 3ch; text-align: right; }
 .skyline li.on, .skyline li.on i { background: var(--line); color: #ffffff; }
+.skyline li.linked { background: var(--wash); color: var(--ink); box-shadow: inset 3px 0 var(--line); }
+.skyline li.linked i { background: none; color: var(--ink-2); }
+.skyline li[aria-selected="true"] { box-shadow: inset 0 0 0 1px var(--line); }
+.skyline li:focus { outline: none; }
+.skyline li:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
 `;
 
 /**
  * Browser-side readout that links the chart to the data listed below it: pointing
- * at either one highlights the other. Serialised into the page with toString(),
+ * at either one highlights the other, and selecting list entries keeps them and
+ * their counterparts in the other list highlighted. Serialised into the page with toString(),
  * so it must not reference anything outside its own body.
  */
 function attachReadout(root, { points, buildings, scale }) {
@@ -78,17 +87,50 @@ function attachReadout(root, { points, buildings, scale }) {
     const outputs = [...root.querySelectorAll('.output li')];
     const px = x => scale.left + (x - scale.x0) * scale.kx;
     const py = h => scale.base - h * scale.ky;
-    const count = n => n + (n === 1 ? ' building' : ' buildings');
-    let selected = 0;
+    const count = (n, noun) => n + ' ' + noun + (n === 1 ? '' : 's');
+    const dots = [...root.querySelectorAll('.key')];
+    let segment = 0;
+    let selection = null; // the selected entries of one list, as { kind: 'input' | 'output', ids }
+    let drag = null; // the selection drag in progress, if any
+    const status = root.querySelector('.hint');
+    const hint = status.textContent;
 
-    /** Highlights buildings and a key point (index, or -1 for none) in chart and lists. */
-    function mark(isOn, point) {
-        buildings.forEach((building, i) => {
-            const on = isOn(building, i);
-            blocks[i].classList.toggle('on', on);
-            inputs[i].classList.toggle('on', on);
+    // A building and a key point correspond when the point's x lies within the building,
+    // edges included, so each direction is the exact inverse of the other.
+    const within = (b, p) => buildings[b][0] <= points[p][0] && points[p][0] <= buildings[b][1];
+    const buildingsOf = points.map((_, p) => [...buildings.keys()].filter(b => within(b, p)));
+    const pointsOf = buildings.map((_, b) => [...points.keys()].filter(p => within(b, p)));
+
+    /** Highlights buildings and key points, given as indices, in chart and lists. */
+    function mark(buildingIds, pointIds, main) {
+        const paint = (elements, ids, linked) => elements.forEach((element, i) => {
+            element.classList.toggle('on', ids.includes(i));
+            element.classList.toggle('linked', linked && ids.includes(i));
         });
-        outputs.forEach((item, i) => item.classList.toggle('on', i === point));
+        paint(blocks, buildingIds, false);
+        paint(dots, pointIds, false);
+        paint(inputs, buildingIds, main === 'output');
+        paint(outputs, pointIds, main === 'input');
+    }
+
+    function counterparts({ kind, ids }) {
+        const of = kind === 'input' ? pointsOf : buildingsOf;
+        return [...new Set(ids.flatMap(i => of[i]))];
+    }
+
+    function markEntries(entries) {
+        const { kind, ids } = entries;
+        if (kind === 'input') mark(ids, counterparts(entries), kind);
+        else mark(counterparts(entries), ids, kind);
+    }
+
+    /** Describes entries as [what they are, what they correspond to]. */
+    function describe(entries) {
+        const { kind, ids } = entries;
+        const others = counterparts(entries).length;
+        return kind === 'input'
+            ? [count(ids.length, 'building'), count(others, 'key point') + ' here']
+            : [count(ids.length, 'key point'), count(others, 'building') + ' here'];
     }
 
     /** Moves the crosshair to (x, height), shades start to end, and fills the tooltip. */
@@ -115,32 +157,127 @@ function attachReadout(root, { points, buildings, scale }) {
     }
 
     function showPosition(x) {
-        selected = 0;
-        while (selected < points.length - 2 && points[selected + 1][0] <= x) selected++;
-        const [start, height] = points[selected];
-        const end = points[selected + 1][0];
-        const covers = ([l, r]) => l <= x && x < r;
-        mark(covers, selected);
+        segment = 0;
+        while (segment < points.length - 2 && points[segment + 1][0] <= x) segment++;
+        const [start, height] = points[segment];
+        const end = points[segment + 1][0];
+        const here = [...buildings.keys()].filter(i => buildings[i][0] <= x && x < buildings[i][1]);
+        if (!selection) mark(here, [segment]);
         place(x, height, start, end,
-            ['Height ' + height, 'x ' + start + ' to ' + end, count(buildings.filter(covers).length) + ' here']);
+            ['Height ' + height, 'x ' + start + ' to ' + end, count(here.length, 'building') + ' here']);
     }
 
-    function showBuilding(i) {
-        const [l, r, h] = buildings[i];
-        mark((_, n) => n === i, -1);
-        place((l + r) / 2, h, l, l, ['Height ' + h, 'x ' + l + ' to ' + r, 'Building ' + (i + 1) + ' of ' + buildings.length]);
+    /**
+     * Points out one entry in the chart. The tooltip describes it unless given other
+     * lines. Highlights only change if nothing is selected, so a selection stays put.
+     */
+    function showEntry(kind, i, lines) {
+        const entry = { kind, ids: [i] };
+        const link = describe(entry)[1];
+        if (!selection) markEntries(entry);
+        if (kind === 'input') {
+            const [l, r, h] = buildings[i];
+            place((l + r) / 2, h, l, l, lines ?? ['Height ' + h, 'x ' + l + ' to ' + r, link]);
+        } else {
+            const [x, h] = points[i];
+            const end = i + 1 < points.length ? points[i + 1][0] : x;
+            place(x, h, x, end, lines ?? ['Height ' + h, 'from x ' + x, link]);
+        }
     }
 
-    function showPoint(i) {
-        const [x, h] = points[i];
-        const end = i + 1 < points.length ? points[i + 1][0] : x;
-        mark(() => false, i);
-        place(x, h, x, end, ['Height ' + h, 'from x ' + x, 'Key point ' + (i + 1) + ' of ' + points.length]);
-    }
-
+    /** Ends a hover, falling back to the selected entries if there are any. */
     function hide() {
-        mark(() => false, -1);
+        if (selection) markEntries(selection);
+        else mark([], []);
         cursor.style.visibility = tip.style.visibility = 'hidden';
+    }
+
+    /** Replaces the selection; an empty list of ids clears it. */
+    function select(kind, ids) {
+        selection = ids.length > 0 ? { kind, ids } : null;
+        for (const [name, items] of [['input', inputs], ['output', outputs]]) {
+            items.forEach((item, i) => item.setAttribute('aria-selected', selection?.kind === name && ids.includes(i)));
+        }
+        if (selection) {
+            const [what, link] = describe(selection);
+            status.textContent = what + ' selected. ' + link + '. Click elsewhere or press Escape to clear.';
+        } else {
+            status.textContent = hint;
+        }
+    }
+
+    /** Shows the selection as a whole, with the crosshair at the entry last touched. */
+    function showSelection(kind, i) {
+        if (!selection || selection.ids.length === 1) {
+            showEntry(kind, i);
+        } else {
+            const [what, link] = describe(selection);
+            showEntry(kind, i, [what, link, '']);
+        }
+        if (selection) markEntries(selection);
+    }
+
+    /**
+     * Makes a list selectable: click for one entry, drag or Shift for a range, and
+     * Ctrl or Cmd to add to or remove from what is already selected.
+     */
+    function setUpList(kind, items) {
+        const list = root.querySelector('.' + kind);
+        let anchor = 0; // where a range starts
+
+        const current = () => selection?.kind === kind ? selection.ids : [];
+        const range = (a, b) => [...items.keys()].slice(Math.min(a, b), Math.max(a, b) + 1);
+        const selectRange = i => {
+            select(kind, range(anchor, i));
+            showSelection(kind, i);
+        };
+        const selectOne = i => {
+            anchor = i;
+            select(kind, [i]);
+            showSelection(kind, i);
+        };
+        const extendDrag = i => {
+            const ids = range(anchor, i);
+            const kept = drag.base.filter(id => !ids.includes(id));
+            select(kind, drag.removes ? kept : [...kept, ...ids]);
+            showSelection(kind, i);
+        };
+
+        items.forEach((item, i) => {
+            item.addEventListener('pointerenter', () => {
+                if (!drag) showEntry(kind, i);
+                else if (drag.kind === kind) extendDrag(i);
+            });
+            item.addEventListener('pointerdown', event => {
+                // Dragging a finger scrolls the page, so touch only taps (see click).
+                if (event.pointerType === 'touch' || event.button !== 0) return;
+                if (event.shiftKey) return selectRange(i);
+                const adds = event.ctrlKey || event.metaKey;
+                const before = current();
+                anchor = i;
+                drag = { kind, base: adds ? before : [], removes: adds && before.includes(i) };
+                extendDrag(i);
+            });
+            item.addEventListener('click', event => { if (event.pointerType === 'touch') selectOne(i); });
+            item.addEventListener('focus', () => {
+                // One tab stop per list; the arrow keys move within it.
+                items.forEach(other => { other.tabIndex = other === item ? 0 : -1; });
+                if (!drag && item.matches(':focus-visible')) showEntry(kind, i);
+            });
+            item.addEventListener('keydown', event => {
+                const target = { ArrowUp: i - 1, ArrowDown: i + 1, Home: 0, End: items.length - 1 }[event.key];
+                if (event.key === 'Enter' || event.key === ' ') selectOne(i);
+                else if (target === undefined) return;
+                else if (items[target]) {
+                    if (event.shiftKey && current().length === 0) anchor = i;
+                    items[target].focus();
+                    if (event.shiftKey) selectRange(target);
+                }
+                event.preventDefault();
+            });
+        });
+        list.addEventListener('pointerleave', hide);
+        list.addEventListener('focusout', hide);
     }
 
     function showSegment(i) {
@@ -148,26 +285,58 @@ function attachReadout(root, { points, buildings, scale }) {
         showPosition((points[n][0] + points[n + 1][0]) / 2);
     }
 
+    /** Selects the key point that starts the stretch of skyline last pointed at. */
+    function selectSegment() {
+        select('output', [segment]);
+        markEntries(selection);
+    }
+
     function onPointer(event) {
+        if (drag) return;
         const box = svg.getBoundingClientRect();
         const x = scale.x0 + ((event.clientX - box.left) * scale.width / box.width - scale.left) / scale.kx;
         showPosition(Math.max(scale.x0, Math.min(scale.x1, x)));
     }
 
-    inputs.forEach((item, i) => item.addEventListener('pointerenter', () => showBuilding(i)));
-    outputs.forEach((item, i) => item.addEventListener('pointerenter', () => showPoint(i)));
-    root.querySelectorAll('.data ul').forEach(list => list.addEventListener('pointerleave', hide));
+    window.addEventListener('pointerup', () => { drag = null; });
+    window.addEventListener('pointercancel', () => { drag = null; });
+
+    function clear() {
+        drag = null;
+        select('input', []);
+        hide();
+    }
+
+    // Clicking anything but an entry or the chart clears the selection. A mouse does so
+    // on press, so that a drag may end outside the list;
+    // touch does so on release, which never comes if the finger scrolls the page.
+    function clearOutside(event) {
+        const onScrollbar = event.clientX >= document.documentElement.clientWidth;
+        if (selection && !onScrollbar && !event.target.closest('.skyline li, .skyline svg')) clear();
+    }
+    document.addEventListener('pointerdown', event => {
+        if (event.pointerType !== 'touch' && event.button === 0) clearOutside(event);
+    });
+    document.addEventListener('pointerup', event => { if (event.pointerType === 'touch') clearOutside(event); });
+    document.addEventListener('keydown', event => { if (event.key === 'Escape') clear(); });
+
+    setUpList('input', inputs);
+    setUpList('output', outputs);
     svg.addEventListener('pointermove', onPointer);
     svg.addEventListener('pointerdown', onPointer);
+    svg.addEventListener('click', event => {
+        onPointer(event);
+        selectSegment();
+    });
     svg.addEventListener('pointerleave', hide);
-    svg.addEventListener('focus', () => { if (svg.matches(':focus-visible')) showSegment(selected); });
+    svg.addEventListener('focus', () => { if (svg.matches(':focus-visible')) showSegment(segment); });
     svg.addEventListener('blur', hide);
     svg.addEventListener('keydown', event => {
+        if (event.key === 'Enter') selectSegment();
         const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
-        if (event.key === 'Escape') hide();
         if (!step) return;
         event.preventDefault();
-        showSegment(selected + step);
+        showSegment(segment + step);
     });
 }
 
@@ -221,13 +390,14 @@ export function renderSkylineChart(points, buildings) {
         `<rect class="building" x="${px(l)}" y="${py(h)}" width="${px(r) - px(l)}" height="${BASELINE - py(h)}"/>`).join('');
 
     const outline = `M${px(x0)} ${BASELINE}` + points.map(([x, h]) => `H${px(x)}V${py(h)}`).join('');
-    const dots = points.length > MAX_DOTS ? '' : points.map(([x, h]) =>
-        `<circle class="dot" cx="${px(x)}" cy="${py(h)}" r="4"/>`).join('');
+    const crowded = points.length > MAX_DOTS ? ' crowded' : '';
+    const dots = points.map(([x, h]) =>
+        `<circle class="dot key${crowded}" cx="${px(x)}" cy="${py(h)}" r="4"/>`).join('');
 
     const peakX = (px(points[peak][0]) + px(points[peak + 1][0])) / 2;
-    const item = (position, h) => `<li><span><i>x</i> ${position}</span><span><i>height</i> <b>${h}</b></span></li>`;
-    const inputItems = buildings.map(([l, r, h]) => item(`${l} <i>to</i> ${r}`, h)).join('');
-    const outputItems = points.map(([x, h]) => item(x, h)).join('');
+    const item = (position, h, i) => `<li role="option" aria-selected="false" tabindex="${i === 0 ? 0 : -1}"><span><i>x</i> ${position}</span><span><i>height</i> <b>${h}</b></span></li>`;
+    const inputItems = buildings.map(([l, r, h], i) => item(`${l} <i>to</i> ${r}`, h, i)).join('');
+    const outputItems = points.map(([x, h], i) => item(x, h, i)).join('');
     const data = JSON.stringify({
         points, buildings,
         scale: { x0, x1, kx, ky, left: MARGIN.left, top: MARGIN.top, base: BASELINE, width: WIDTH },
@@ -249,9 +419,10 @@ ${xTicks}
 <g class="cursor"><rect class="band"/><line class="hair" y1="${MARGIN.top}" y2="${BASELINE}"/><circle class="dot" r="5"/></g>
 </svg>
 </div>
+<p class="hint" aria-live="polite">Select a building to see every key point along it, or a key point to see every building there. Drag to select several.</p>
 <div class="data">
-<section><h2>Input: ${buildings.length} buildings</h2><p>Each spans x from its left to its right edge, at one height</p><ul class="input">${inputItems}</ul></section>
-<section><h2>Output: ${points.length} key points</h2><p>Where the skyline changes, and the height from there on</p><ul class="output">${outputItems}</ul></section>
+<section><h2>Input: ${buildings.length} buildings</h2><p>Each spans x from its left to its right edge, at one height</p><ul class="input" role="listbox" aria-multiselectable="true" aria-label="Input buildings">${inputItems}</ul></section>
+<section><h2>Output: ${points.length} key points</h2><p>Where the skyline changes, and the height from there on</p><ul class="output" role="listbox" aria-multiselectable="true" aria-label="Output key points">${outputItems}</ul></section>
 </div>
 <div class="tip"><b></b><div></div><div></div></div>
 <script>(${attachReadout})(document.currentScript.parentElement, ${data});</script>
