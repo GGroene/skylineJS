@@ -30,7 +30,7 @@ const STYLE: string = `
 .skyline .legend i { width: 16px; height: 2px; border-radius: 1px; background: var(--line); }
 .skyline .legend .block { height: 12px; border-radius: 2px; background: var(--ink-2); opacity: .35; }
 .skyline .plot { overflow-x: auto; }
-.skyline svg { display: block; width: 100%; min-width: 680px; cursor: pointer; height: auto; border-radius: 6px; font-family: inherit; }
+.skyline svg { display: block; width: 100%; min-width: 680px; min-width: 680px; cursor: crosshair; user-select: none; -webkit-user-select: none; border-radius: 6px; font-family: inherit; }
 .skyline svg:focus { outline: none; }
 .skyline svg:focus-visible { outline: 2px solid var(--line); outline-offset: -2px; }
 .skyline text { font-size: 12px; fill: var(--ink-2); font-variant-numeric: tabular-nums; }
@@ -108,7 +108,10 @@ function attachReadout(root: HTMLElement, { points, buildings, scale }: ChartDat
     const dots: Element[] = [...root.querySelectorAll('.key')];
     let segment: number = 0;
     let selection: Entries | null = null;
-    let drag: { kind: Kind; base: number[]; removes: boolean } | null = null; // the selection drag in progress, if any
+    let drag: { kind: Kind; base: number[]; removes: boolean } | null = null;
+    // A drag across the chart, from one position; moved once it is more than a click.
+    let brush: { x: number; clientX: number; base: number[]; moved: boolean } | null = null;
+    let brushed: boolean = false; // whether the last press on the chart was such a drag // the selection drag in progress, if any
     const status: Element = root.querySelector('.hint')!;
     const hint: string = status.textContent;
 
@@ -202,10 +205,15 @@ function attachReadout(root: HTMLElement, { points, buildings, scale }: ChartDat
         }
     }
 
-    /** Ends a hover, falling back to the selected entries if there are any. */
-    function hide(): void {
+    /** Highlights what is selected, if anything, and nothing else. */
+    function markSelection(): void {
         if (selection) markEntries(selection);
         else mark([], []);
+    }
+
+    /** Ends a hover, falling back to the selected entries if there are any. */
+    function hide(): void {
+        markSelection();
         cursor.style.visibility = tip.style.visibility = 'hidden';
     }
 
@@ -303,24 +311,55 @@ function attachReadout(root: HTMLElement, { points, buildings, scale }: ChartDat
         showPosition((points[n][0] + points[n + 1][0]) / 2);
     }
 
+    /** The position in the data under the pointer, kept within the skyline. */
+    function positionAt(event: PointerEvent): number {
+        const box: DOMRect = svg.getBoundingClientRect();
+        const x: number = scale.x0 + ((event.clientX - box.left) * scale.width / box.width - scale.left) / scale.kx;
+        return Math.max(scale.x0, Math.min(scale.x1, x));
+    }
+
+    /** The selected key points that Ctrl or Cmd adds to. */
+    function keptPoints(event: PointerEvent): number[] {
+        return (event.ctrlKey || event.metaKey) && selection?.kind === 'output' ? selection.ids : [];
+    }
+
     /** Selects the key point that starts the stretch of skyline last pointed at. */
-    function selectSegment(): void {
-        select('output', [segment]);
-        markEntries({ kind: 'output', ids: [segment] });
+    function selectSegment(base: number[] = []): void {
+        select('output', base.includes(segment) ? base.filter(i => i !== segment) : [...base, segment]);
+        markSelection();
+    }
+
+    /** Selects the key points between where the chart drag started and x. */
+    function extendBrush(x: number): void {
+        if (!brush) return;
+        const { x: from, base } = brush;
+        const start: number = Math.min(from, x);
+        const end: number = Math.max(from, x);
+        showPosition(x);
+
+        const inside: number[] = [...points.keys()].filter(i => start <= points[i][0] && points[i][0] <= end);
+        select('output', [...new Set([...base, ...inside])]);
+        markSelection();
+        place(x, points[segment][1], start, end, selection ? [...describe(selection), ''] : ['No key points', '', '']);
+        // Shade the whole dragged range, not just the part below the skyline.
+        set(band, 'y', scale.top);
+        set(band, 'height', scale.base - scale.top);
     }
 
     function onPointer(event: PointerEvent): void {
         if (drag) return;
-        const box: DOMRect = svg.getBoundingClientRect();
-        const x: number = scale.x0 + ((event.clientX - box.left) * scale.width / box.width - scale.left) / scale.kx;
-        showPosition(Math.max(scale.x0, Math.min(scale.x1, x)));
+        const x: number = positionAt(event);
+        if (brush && Math.abs(event.clientX - brush.clientX) > 3) brush.moved = brushed = true;
+        if (brush?.moved) extendBrush(x);
+        else showPosition(x);
     }
 
-    window.addEventListener('pointerup', () => { drag = null; });
-    window.addEventListener('pointercancel', () => { drag = null; });
+    for (const type of ['pointerup', 'pointercancel']) {
+        window.addEventListener(type, () => { drag = brush = null; });
+    }
 
     function clear(): void {
-        drag = null;
+        drag = brush = null;
         select('input', []);
         hide();
     }
@@ -341,10 +380,18 @@ function attachReadout(root: HTMLElement, { points, buildings, scale }: ChartDat
     setUpList('input', inputs);
     setUpList('output', outputs);
     svg.addEventListener('pointermove', onPointer);
-    svg.addEventListener('pointerdown', onPointer);
-    svg.addEventListener('click', event => {
+    svg.addEventListener('pointerdown', event => {
         onPointer(event);
-        selectSegment();
+        brushed = false;
+        // As in the lists, dragging a finger scrolls, so touch only taps.
+        if (event.pointerType === 'touch' || event.button !== 0) return;
+        brush = { x: positionAt(event), clientX: event.clientX, base: keptPoints(event), moved: false };
+        svg.setPointerCapture(event.pointerId);
+    });
+    svg.addEventListener('click', event => {
+        if (brushed) return;
+        onPointer(event);
+        selectSegment(keptPoints(event));
     });
     svg.addEventListener('pointerleave', hide);
     svg.addEventListener('focus', () => { if (svg.matches(':focus-visible')) showSegment(segment); });
@@ -435,7 +482,7 @@ ${xTicks}
 <g class="cursor"><rect class="band"/><line class="hair" y1="${MARGIN.top}" y2="${BASELINE}"/><circle class="dot" r="5"/></g>
 </svg>
 </div>
-<p class="hint" aria-live="polite">Select a building to see every key point along it, or a key point to see every building there. Drag to select several.</p>
+<p class="hint" aria-live="polite">Select a building to see every key point along it, or a key point to see every building there. Drag across the chart or a list to select several.</p>
 <div class="data">
 <section><h2>Input: ${buildings.length} buildings</h2><p>Each spans x from its left to its right edge, at one height</p><ul class="input" role="listbox" aria-multiselectable="true" aria-label="Input buildings">${inputItems}</ul></section>
 <section><h2>Output: ${points.length} key points</h2><p>Where the skyline changes, and the height from there on</p><ul class="output" role="listbox" aria-multiselectable="true" aria-label="Output key points">${outputItems}</ul></section>
